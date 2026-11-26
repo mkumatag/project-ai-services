@@ -4,22 +4,12 @@ metadata:
   name: "chat-bot-{{ .InstanceSlug }}"
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
-    ai-services.io/secret: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }},embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}{{ if .Values.authServiceCredential }},chat-service-credential-{{ .InstanceSlug }}{{ end }}{{ if .Values.authCatalogCaBundle }},chat-ca-bundle-{{ .InstanceSlug }}{{ end }}"
+    ai-services.io/secret: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }},embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}{{ if .Values.authServiceCredentialSecret }},{{ .Values.authServiceCredentialSecret }}{{ end }}{{ if .Values.authCatalogCaBundle }},chat-ca-bundle-{{ .InstanceSlug }}{{ end }}"
   annotations:
     ai-services.io/routes: "3000:chat-bot-ui-{{ .InstanceSlug }}:ui,5000:chat-bot-backend-{{ .InstanceSlug }}:api,5001:chat-bot-mcp-{{ .InstanceSlug }}:mcp"
     # ai-services.io/ports: "{{ .Values.ui.port }}:3000,{{ .Values.backend.port }}:5000"  # Uncomment to expose ports directly (bypasses Caddy)
 spec:
   restartPolicy: always
-  {{- if .Values.authCatalogHostAliases }}
-  hostAliases:
-  {{- range .Values.authCatalogHostAliases }}
-  - ip: "{{ or .IP .ip }}"
-    hostnames:
-    {{- range or .Hostnames .hostnames }}
-      - "{{ . }}"
-    {{- end }}
-  {{- end }}
-  {{- end }}
   volumes:
     - name: opensearch-secret
       secret:
@@ -30,10 +20,10 @@ spec:
     - name: embedding-secret-key
       secret:
         secretName: "embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
-    {{- if .Values.authServiceCredential }}
+    {{- if .Values.authServiceCredentialSecret }}
     - name: service-credential
       secret:
-        secretName: "chat-service-credential-{{ .InstanceSlug }}"
+        secretName: "{{ .Values.authServiceCredentialSecret }}"
     {{- end }}
     {{- if .Values.authCatalogCaBundle }}
     - name: ca-bundle
@@ -62,10 +52,6 @@ spec:
         - name: CATALOG_UI_URL
           value: "{{ .Values.authCatalogUiUrl }}"
         {{- end }}
-        {{- if .Values.authCatalogCaBundle }}
-        - name: AUTH_CATALOG_CA_BUNDLE
-          value: "/etc/ssl/certs/catalog-ca-bundle.crt"
-        {{- end }}
       ports:
         - containerPort: 3000
           protocol: TCP
@@ -77,13 +63,6 @@ spec:
         periodSeconds: 30
         timeoutSeconds: 5
         failureThreshold: 3
-      {{- if .Values.authCatalogCaBundle }}
-      volumeMounts:
-        - mountPath: /etc/ssl/certs/catalog-ca-bundle.crt
-          subPath: ca-bundle.crt
-          name: ca-bundle
-          readOnly: true
-      {{- end }}
     - name: backend-server
       image: "{{ .Values.backend.image }}"
       command:
@@ -150,11 +129,7 @@ spec:
         - name: AUTH_JWKS_PLAINTEXT_HOSTS
           value: "{{ .Values.authJwksPlaintextHosts }}"
         {{- end }}
-        {{- if .Values.authCatalogCaBundle }}
-        - name: AUTH_CATALOG_CA_BUNDLE
-          value: "/etc/ssl/certs/catalog-ca-bundle.crt"
-        {{- end }}
-        {{- if .Values.authServiceCredential }}
+        {{- if .Values.authServiceCredentialSecret }}
         # Credential to obtain a similarity token from the catalog. Mounted from a Secret, never a literal value.
         - name: AUTH_SERVICE_CREDENTIAL_FILE
           value: "/etc/secret/service-credential/credential"
@@ -201,7 +176,7 @@ spec:
         - mountPath: /etc/secret/embedding-secret-key
           name: embedding-secret-key
           readOnly: true
-        {{- if .Values.authServiceCredential }}
+        {{- if .Values.authServiceCredentialSecret }}
         - mountPath: /etc/secret/service-credential
           name: service-credential
           readOnly: true

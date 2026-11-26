@@ -10,16 +10,6 @@ metadata:
     # ai-services.io/ports: "{{ or .Values.summarize.port }}:6000"  # Uncomment to expose ports directly (bypasses Caddy)
 spec:
   restartPolicy: always
-  {{- if .Values.authCatalogHostAliases }}
-  hostAliases:
-  {{- range .Values.authCatalogHostAliases }}
-  - ip: "{{ or .IP .ip }}"
-    hostnames:
-    {{- range or .Hostnames .hostnames }}
-      - "{{ . }}"
-    {{- end }}
-  {{- end }}
-  {{- end }}
   volumes:
     - name: summarize-db-secret
       secret:
@@ -102,10 +92,6 @@ spec:
         {{- if .Values.authJwksPlaintextHosts }}
         - name: AUTH_JWKS_PLAINTEXT_HOSTS
           value: "{{ .Values.authJwksPlaintextHosts }}"
-        {{- end }}
-        {{- if .Values.authCatalogCaBundle }}
-        - name: AUTH_CATALOG_CA_BUNDLE
-          value: "/etc/ssl/certs/catalog-ca-bundle.crt"
         {{- end }}
       resources:
         requests:
