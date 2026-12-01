@@ -1,7 +1,6 @@
 name: chat
 version: "1.0.0"
 podTemplateExecutions:
-  - [chat-credential-secret.yaml.tmpl, chat-ca-secret.yaml.tmpl]
   - [llm-secret-key.yaml.tmpl, embedding-secret-key.yaml.tmpl]
   - [chat-bot.yaml.tmpl]
 
