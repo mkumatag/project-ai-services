@@ -22,6 +22,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	remoteruntime "github.com/project-ai-services/ai-services/internal/pkg/runtime/remote"
 	k8sutils "github.com/project-ai-services/ai-services/internal/pkg/utils/k8s"
+	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
 // Type aliases for deployment plan types.
@@ -182,7 +183,12 @@ func (d *OpenShiftDeployer) deployComponent(ctx context.Context, plan *Deploymen
 func (d *OpenShiftDeployer) deployServicesConcurrently(ctx context.Context, plan *DeploymentPlan) error {
 	// The catalog auth settings are the same for every service in the namespace, so store them
 	// once in a shared secret that the service pods read, before any of them starts.
-	if err := deploymentauth.EnsureOpenShiftCatalogAuthSecret(ctx, d.runtime, d.isRemoteWorker()); err != nil {
+	workerCaddyHost, err := d.workerCaddyHost()
+	if err != nil {
+		return err
+	}
+
+	if err := deploymentauth.EnsureOpenShiftCatalogAuthSecret(ctx, d.runtime, workerCaddyHost); err != nil {
 		return err
 	}
 
@@ -207,12 +213,17 @@ func (d *OpenShiftDeployer) deployServicesConcurrently(ctx context.Context, plan
 	)
 }
 
-// isRemoteWorker reports whether services are deployed to a remote cluster, which reaches the
-// catalog on its public address rather than on the in-cluster Service name.
-func (d *OpenShiftDeployer) isRemoteWorker() bool {
-	_, ok := d.runtime.(*remoteruntime.RemoteRuntime)
+// workerCaddyHost returns the in-cluster host of the Caddy of the remote cluster the services are
+// deployed to, through which they reach the catalog, or "" when they are deployed in the catalog's
+// own cluster. The local worker is also driven through a RemoteRuntime, but it shares the control
+// plane's cluster and has no Caddy of its own, so it reaches the catalog on its Service name.
+func (d *OpenShiftDeployer) workerCaddyHost() (string, error) {
+	rt, ok := d.runtime.(*remoteruntime.RemoteRuntime)
+	if !ok || strings.EqualFold(rt.WorkerName(), workerconstants.LocalWorkerName) {
+		return "", nil
+	}
 
-	return ok
+	return deploymentauth.WorkerCaddyHost(rt.WorkerName(), rt.WorkerMetadata())
 }
 
 // deployService installs or upgrades the Helm chart for a single service,
@@ -220,7 +231,7 @@ func (d *OpenShiftDeployer) isRemoteWorker() bool {
 func (d *OpenShiftDeployer) deployService(ctx context.Context, plan *DeploymentPlan, svc *ServicePlan) error {
 	releaseName := catalogutils.HelmReleaseName(plan.ApplicationID, svc.CatalogID)
 
-	deploymentauth.InjectServiceAuthValues(svc.CatalogID, svc.Values, d.runtime.Type().String())
+	deploymentauth.InjectServiceAuthValues(svc.CatalogID, svc.Values)
 
 	// Provision the service credential, if the asset declares one, and hand the chart only the
 	// name of the Secret that holds it, so the credential never reaches the Helm release.

@@ -450,7 +450,7 @@ func (d *PodmanDeployer) deployService(ctx context.Context, plan *DeploymentPlan
 		// Don't fail the deployment if status update fails
 	}
 
-	deploymentauth.InjectServiceAuthValues(svc.CatalogID, svc.Values, d.runtimeType)
+	deploymentauth.InjectServiceAuthValues(svc.CatalogID, svc.Values)
 
 	// Load service from catalog
 	service, err := d.catalogProvider.LoadService(svc.CatalogID)

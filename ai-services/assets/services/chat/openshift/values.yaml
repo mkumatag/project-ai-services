@@ -48,9 +48,5 @@ mcp:
 # catalog creates the credential and its Secret at deploy time and sets authServiceCredentialSecret
 # to the Secret's name; the credential itself never passes through values. Never set it here.
 authAudience: "chat"
-# Name of the Secret that holds the catalog CA bundle. Set by the catalog at deploy time when it
-# has one; the PEM itself never passes through values.
-authCatalogCaBundleSecret: ""
-authCatalogHostAliases: ""
 # @credential:service grants=similarity:read
 authServiceCredentialSecret: ""

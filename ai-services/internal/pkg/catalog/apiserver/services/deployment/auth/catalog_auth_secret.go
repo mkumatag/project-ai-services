@@ -2,13 +2,13 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	commonconstants "github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
+	k8sutils "github.com/project-ai-services/ai-services/internal/pkg/utils/k8s"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
@@ -16,13 +16,6 @@ import (
 // service on a worker (Podman) or in an application namespace (OpenShift). Service pods read it
 // through envFrom, so each key is an environment variable name.
 const CatalogAuthSecretName = commonconstants.CatalogAuthSecret
-
-// CatalogCABundleSecretName is the OpenShift Secret that holds the PEM CA bundle services use to
-// verify the catalog. Pods mount it as a file; the PEM is never an environment variable.
-const CatalogCABundleSecretName = "catalog-ca-bundle"
-
-// catalogCABundleSecretKey is the key of the PEM inside CatalogCABundleSecretName.
-const catalogCABundleSecretKey = "ca-bundle.crt"
 
 // EnsurePodmanCatalogAuthSecret creates, or replaces, the shared catalog auth secret on the worker
 // behind store. Podman has no persistent ConfigMap, and `kube play` can read a secret created
@@ -42,46 +35,58 @@ func EnsurePodmanCatalogAuthSecret(ctx context.Context, store SecretStore, isRem
 
 // EnsureOpenShiftCatalogAuthSecret creates, or replaces, the shared catalog auth secret in the
 // application namespace behind store, so every service chart reads the same addresses through
-// envFrom, as on Podman. It also stores the catalog CA bundle in its own Secret when the catalog
-// environment provides one; the charts mount that Secret as a file.
+// envFrom, as on Podman.
 //
-// The catalog auth secret holds only public addresses, no credential. A pod reads it at start,
-// so a changed address reaches a service when it is redeployed.
-func EnsureOpenShiftCatalogAuthSecret(ctx context.Context, store SecretStore, isRemoteWorker bool) error {
-	data, err := openShiftCatalogAuthData(ctx, isRemoteWorker)
+// workerCaddyHost is the in-cluster host of the Caddy of the remote cluster the services run on
+// (see WorkerCaddyHost), or "" when they run in the catalog's own cluster.
+//
+// The secret holds only addresses, no credential. A pod reads it at start, so a changed address
+// reaches a service when it is redeployed.
+func EnsureOpenShiftCatalogAuthSecret(ctx context.Context, store SecretStore, workerCaddyHost string) error {
+	data, err := openShiftCatalogAuthData(ctx, workerCaddyHost)
 	if err != nil {
 		return err
 	}
+
 	if err := store.CreateSecret(ctx, CatalogAuthSecretName, data, nil); err != nil {
 		return fmt.Errorf("failed to store catalog auth secret: %w", err)
-	}
-
-	if ca := catalogCABundleFromEnv(); ca != "" {
-		if err := store.CreateSecret(ctx, CatalogCABundleSecretName, map[string][]byte{catalogCABundleSecretKey: []byte(ca)}, nil); err != nil {
-			return errors.New("failed to store catalog CA bundle secret")
-		}
 	}
 
 	return nil
 }
 
+// WorkerCaddyHost returns the host at which services in the worker's cluster reach the worker's
+// Caddy: its Service name in the worker's namespace. The namespace is the one the worker reported
+// when it registered.
+func WorkerCaddyHost(workerName string, meta map[string]string) (string, error) {
+	ns := meta[workerconstants.MetaKeyNamespace]
+	if ns == "" {
+		return "", fmt.Errorf("worker %q did not report its namespace; re-join it", workerName)
+	}
+
+	return k8sutils.ServiceDNS(workerconstants.OpenShiftCaddyName, ns), nil
+}
+
 // openShiftCatalogAuthData returns the keys of the shared secret. A key without a value is left
 // out, so a pod never sees an empty variable.
-func openShiftCatalogAuthData(ctx context.Context, isRemoteWorker bool) (map[string][]byte, error) {
+func openShiftCatalogAuthData(ctx context.Context, workerCaddyHost string) (map[string][]byte, error) {
 	var baseURL, plaintextHost, uiURL string
 
-	if isRemoteWorker {
-		// A remote cluster reaches the catalog on its public address, over HTTPS. The browser
-		// is sent to the catalog UI address, which CATALOG_PUBLIC_UI_URL overrides.
-		publicURL, err := resolveOpenShiftPublicCatalogURL(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve catalog public URL for remote worker: %w", err)
-		}
-		baseURL = publicURL
+	if workerCaddyHost != "" {
+		// A remote cluster reaches the catalog through its own worker's Caddy egress server. The
+		// worker gateway registers that route (catalog-auth) when the worker connects; Caddy
+		// forwards the request over mTLS to the control plane's private ingress, which exposes
+		// only the service-auth endpoints. The service-to-Caddy hop is plain HTTP inside the
+		// cluster, so the Caddy host is also a plaintext host. The browser cannot use the internal
+		// route, so the sign-in page keeps the catalog UI's public address.
+		plaintextHost = workerCaddyHost
+		baseURL = fmt.Sprintf("http://%s:%s%s", workerCaddyHost, proxy.PrivateEgressPort, workerconstants.CatalogAuthPathPrefix)
 
-		uiURL = utils.GetEnv("CATALOG_PUBLIC_UI_URL", "")
-		if uiURL == "" {
-			uiURL = catalogUIURLFromAPIURL(publicURL)
+		var err error
+
+		uiURL, err = resolveOpenShiftPublicCatalogUIURL(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve catalog UI address for remote worker: %w", err)
 		}
 	} else {
 		// A service in the catalog's cluster reaches the catalog on its Service DNS name, and
@@ -91,13 +96,11 @@ func openShiftCatalogAuthData(ctx context.Context, isRemoteWorker bool) (map[str
 	}
 
 	data := map[string][]byte{
-		"AUTH_JWKS_URL":        []byte(baseURL + "/.well-known/jwks.json"),
-		"AUTH_CATALOG_API_URL": []byte(baseURL),
+		"AUTH_JWKS_URL":             []byte(baseURL + "/.well-known/jwks.json"),
+		"AUTH_CATALOG_API_URL":      []byte(baseURL),
+		"AUTH_JWKS_PLAINTEXT_HOSTS": []byte(plaintextHost),
 		// The service UIs use this name for the sign-in code exchange.
 		"CATALOG_API_URL": []byte(baseURL),
-	}
-	if plaintextHost != "" {
-		data["AUTH_JWKS_PLAINTEXT_HOSTS"] = []byte(plaintextHost)
 	}
 	if uiURL != "" {
 		data["CATALOG_UI_URL"] = []byte(uiURL)

@@ -3,24 +3,19 @@ package auth
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
-	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
-// InjectServiceAuthValues populates auth-related values in a service's Values map if not already explicitly set.
-// It handles:
-//   - authAudience: default audience if missing
-//   - authCatalogCaBundleSecret (OpenShift only): name of the Secret that holds the catalog CA bundle,
-//     set when the catalog environment has one. The PEM itself never enters values.
+// InjectServiceAuthValues populates auth-related values in a service's Values map if not already
+// explicitly set. It sets authAudience, the service catalog ID, when missing.
 //
 // The catalog addresses (JWKS URL, catalog API and UI URLs, plaintext hosts) are the same for every
 // service on a worker or in an application, so they are not values. EnsurePodmanCatalogAuthSecret
 // and EnsureOpenShiftCatalogAuthSecret store them once in a shared "catalog-auth" secret that the
 // pods read through envFrom.
-func InjectServiceAuthValues(serviceID string, values map[string]any, runtimeType string) {
+func InjectServiceAuthValues(serviceID string, values map[string]any) {
 	if values == nil {
 		return
 	}
@@ -29,17 +24,6 @@ func InjectServiceAuthValues(serviceID string, values map[string]any, runtimeTyp
 	if _, ok := values["authAudience"]; !ok || values["authAudience"] == "" {
 		values["authAudience"] = serviceID
 	}
-
-	if runtimeType == runtimeTypes.RuntimeTypeOpenShift.String() && catalogCABundleFromEnv() != "" {
-		// Always overwrite: a value supplied in the request must not point the pod at another Secret.
-		values["authCatalogCaBundleSecret"] = CatalogCABundleSecretName
-	}
-}
-
-// catalogCABundleFromEnv returns the PEM CA bundle the catalog environment provides for services
-// that verify a catalog served over a private CA, or "".
-func catalogCABundleFromEnv() string {
-	return utils.GetEnv("AUTH_CATALOG_CA_BUNDLE", "")
 }
 
 // CredentialProvisioner creates and revokes the per-deployment service credentials (DA2).
@@ -50,17 +34,6 @@ type CredentialProvisioner interface {
 	// RevokeForDeployment revokes every credential of a deployment, for a deployment that
 	// failed or a service that was deleted.
 	RevokeForDeployment(ctx context.Context, deploymentID string) error
-}
-
-// catalogUIURLFromAPIURL derives the catalog UI address from the public catalog API address
-// (catalog-api.<domain> -> catalog-ui.<domain>). It returns "" when the API address does not
-// have that shape.
-func catalogUIURLFromAPIURL(publicAPIURL string) string {
-	if !strings.Contains(publicAPIURL, "://catalog-api.") {
-		return ""
-	}
-
-	return strings.Replace(publicAPIURL, "://catalog-api.", "://catalog-ui.", 1)
 }
 
 // podmanCatalogUIURL returns the public catalog UI address on a Podman catalog host
@@ -79,27 +52,27 @@ func podmanCatalogUIURL() string {
 	return fmt.Sprintf("https://catalog-ui.%s:%s", domainSuffix, port)
 }
 
-func resolveOpenShiftPublicCatalogURL(ctx context.Context) (string, error) {
-	// First check if an explicit public URL is provided via environment
-	if envURL := utils.GetEnv("CATALOG_PUBLIC_API_URL", ""); envURL != "" {
+// resolveOpenShiftPublicCatalogUIURL returns the public address of the catalog UI, where a browser
+// is sent to sign in: CATALOG_PUBLIC_UI_URL when set, else the host of the catalog-ui Route, else
+// catalog-ui.<DOMAIN_SUFFIX>.
+func resolveOpenShiftPublicCatalogUIURL(ctx context.Context) (string, error) {
+	if envURL := utils.GetEnv("CATALOG_PUBLIC_UI_URL", ""); envURL != "" {
 		return envURL, nil
 	}
 
-	// Look up catalog-api OpenShift route
-	host, err := catalogutils.CatalogAPIRouteHost(ctx)
+	host, err := catalogutils.CatalogUIRouteHost(ctx)
 	if err != nil {
-		// Fallback to DOMAIN_SUFFIX if available
 		domainSuffix := utils.GetEnv("DOMAIN_SUFFIX", "")
-		if domainSuffix != "" {
-			port := utils.GetEnv("CADDY_HTTPS_PORT", "443")
-			if port == "443" || port == "" {
-				return fmt.Sprintf("https://catalog-api.%s", domainSuffix), nil
-			}
-
-			return fmt.Sprintf("https://catalog-api.%s:%s", domainSuffix, port), nil
+		if domainSuffix == "" {
+			return "", err
 		}
 
-		return "", err
+		port := utils.GetEnv("CADDY_HTTPS_PORT", "443")
+		if port == "443" || port == "" {
+			return fmt.Sprintf("https://catalog-ui.%s", domainSuffix), nil
+		}
+
+		return fmt.Sprintf("https://catalog-ui.%s:%s", domainSuffix, port), nil
 	}
 
 	return fmt.Sprintf("https://%s", host), nil

@@ -11,14 +11,6 @@ import (
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
-// catalogAuthRules are the only catalog endpoints a remote worker may reach over the private
-// ingress. Every other method and path under the prefix is not matched and returns 404.
-var catalogAuthRules = []proxy.RouteRule{
-	{Method: "GET", Path: "/.well-known/jwks.json"},
-	{Method: "POST", Path: "/api/v1/auth/code/exchange"},
-	{Method: "POST", Path: "/api/v1/auth/service-credential/token"},
-}
-
 // RegisterLiteLLMIngress exposes LiteLLM on the control-plane Caddy's private mTLS ingress, so
 // services on a remote worker can reach it. The worker gateway registers the matching egress route
 // on each remote worker when it connects. Registering an existing route is a no-op, so this is safe
@@ -49,7 +41,7 @@ func RegisterLiteLLMIngress(ctx context.Context, caddyCtx *caddy.Context, routeI
 // RegisterCatalogAuthIngress exposes the catalog's service-auth endpoints (JWKS, code exchange and
 // service-credential token) on the control-plane Caddy's private mTLS ingress, so services on a
 // remote worker reach the catalog without a public catalog-api address or a CA bundle. Only the
-// exact (method, path) pairs in catalogAuthRules are routed. The worker gateway registers the
+// exact (method, path) pairs in proxy.CatalogAuthRules are routed. The worker gateway registers the
 // matching egress route on each remote worker when it connects. Registering an existing route is
 // a no-op, so this is safe on reconfigure.
 func RegisterCatalogAuthIngress(ctx context.Context, caddyCtx *caddy.Context, routeInfos []caddy.TemplateRouteInfo) error {
@@ -68,7 +60,7 @@ func RegisterCatalogAuthIngress(ctx context.Context, caddyCtx *caddy.Context, ro
 		PathPrefix:   workerconstants.CatalogAuthPathPrefix,
 		Upstream:     upstream,
 		Terminal:     true,
-		AllowedRules: catalogAuthRules,
+		AllowedRules: proxy.CatalogAuthRules,
 	}); err != nil {
 		return fmt.Errorf("failed to register catalog-auth ingress route: %w", err)
 	}

@@ -22,16 +22,6 @@ spec:
         ai-services.io/version: {{ default .Chart.AppVersion | quote }}
     spec:
       automountServiceAccountToken: false
-      {{- if .Values.authCatalogHostAliases }}
-      hostAliases:
-      {{- range .Values.authCatalogHostAliases }}
-      - ip: "{{ or .IP .ip }}"
-        hostnames:
-        {{- range or .Hostnames .hostnames }}
-          - "{{ . }}"
-        {{- end }}
-      {{- end }}
-      {{- end }}
       containers:
         - name: similarity-api
           image: "{{ .Values.similarity.image }}"
@@ -98,10 +88,6 @@ spec:
             # AUTH_JWKS_URL and AUTH_JWKS_PLAINTEXT_HOSTS come from the shared catalog-auth secret.
             - name: AUTH_AUDIENCE
               value: "{{ .Values.authAudience }}"
-            {{- if .Values.authCatalogCaBundleSecret }}
-            - name: AUTH_CATALOG_CA_BUNDLE
-              value: "/etc/ssl/certs/catalog-ca-bundle.crt"
-            {{- end }}
           envFrom:
             - secretRef:
                 name: "catalog-auth"
@@ -131,13 +117,6 @@ spec:
             limits:
               cpu: {{ .Values.similarity.resources.limits.cpu | quote }}
               memory: {{ .Values.similarity.resources.limits.memory | quote }}
-          {{- if .Values.authCatalogCaBundleSecret }}
-          volumeMounts:
-            - mountPath: /etc/ssl/certs/catalog-ca-bundle.crt
-              subPath: ca-bundle.crt
-              name: ca-bundle
-              readOnly: true
-          {{- end }}
         {{- if .Values.mcp.enabled }}
         # No readinessProbe: a pod is only Ready when every container is, so a
         # failing sidecar would pull similarity-api out of the Service endpoints
@@ -173,9 +152,3 @@ spec:
               cpu: {{ .Values.mcp.resources.limits.cpu | quote }}
               memory: {{ .Values.mcp.resources.limits.memory | quote }}
         {{- end }}
-      {{- if .Values.authCatalogCaBundleSecret }}
-      volumes:
-        - name: ca-bundle
-          secret:
-            secretName: {{ .Values.authCatalogCaBundleSecret | quote }}
-      {{- end }}

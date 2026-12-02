@@ -4,7 +4,7 @@ metadata:
   name: "similarity-api-{{ .InstanceSlug }}"
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
-    ai-services.io/secret: "embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }},reranker-{{ .Values.reranker.instanceSlug }}-secret-key-{{ .InstanceSlug }}{{ if .Values.authCatalogCaBundle }},similarity-ca-bundle-{{ .InstanceSlug }}{{ end }}"
+    ai-services.io/secret: "embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }},reranker-{{ .Values.reranker.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
   annotations:
     ai-services.io/routes: "7000:similarity-api-{{ .InstanceSlug }}:api,7001:similarity-mcp-{{ .InstanceSlug }}:mcp"
     # ai-services.io/ports: "{{ or .Values.similarity.port }}:7000"  # Uncomment to expose ports directly (bypasses Caddy)
@@ -20,11 +20,6 @@ spec:
     - name: reranker-secret-key
       secret:
         secretName: "reranker-{{ .Values.reranker.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
-    {{- if .Values.authCatalogCaBundle }}
-    - name: ca-bundle
-      secret:
-        secretName: "similarity-ca-bundle-{{ .InstanceSlug }}"
-    {{- end }}
   containers:
     - name: similarity-api
       image: "{{ .Values.similarity.image }}"
@@ -109,12 +104,6 @@ spec:
         - mountPath: /etc/secret/reranker-secret-key
           name: reranker-secret-key
           readOnly: true
-        {{- if .Values.authCatalogCaBundle }}
-        - mountPath: /etc/ssl/certs/catalog-ca-bundle.crt
-          subPath: ca-bundle.crt
-          name: ca-bundle
-          readOnly: true
-        {{- end }}
     - name: mcp-sidecar
       image: "{{ .Values.mcp.image }}"
       args:

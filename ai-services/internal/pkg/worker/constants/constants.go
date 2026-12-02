@@ -96,6 +96,11 @@ const (
 	// plane dials it, using it as the SNI. Empty for a worker without Caddy.
 	MetaKeyClusterHost = "clusterHost"
 
+	// MetaKeyNamespace is the worker metadata key for the namespace an OpenShift worker, and so its
+	// Caddy Service, runs in. Services on the worker's cluster reach that Caddy at
+	// caddy.<namespace>.svc.cluster.local. Empty for a worker without Caddy.
+	MetaKeyNamespace = "namespace"
+
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"
 

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/common/podman/caddy"
+	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,7 +49,7 @@ func TestRouteUpstream(t *testing.T) {
 // The catalog-auth ingress must expose exactly the three service-auth endpoints, nothing else.
 func TestCatalogAuthRules(t *testing.T) {
 	got := map[string]bool{}
-	for _, r := range catalogAuthRules {
+	for _, r := range proxy.CatalogAuthRules {
 		got[r.Method+" "+r.Path] = true
 	}
 

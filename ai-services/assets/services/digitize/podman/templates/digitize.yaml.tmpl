@@ -4,7 +4,7 @@ metadata:
   name: "digitize-{{ .InstanceSlug }}"
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
-    ai-services.io/secret: "digitize-db-encryption-secret-{{ .InstanceSlug }},llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }},embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}{{ if .Values.authCatalogCaBundle }},digitize-ca-bundle-{{ .InstanceSlug }}{{ end }}"
+    ai-services.io/secret: "digitize-db-encryption-secret-{{ .InstanceSlug }},llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }},embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
     ai-services.io/secret-skip-cleanup: "true"
     ai-services.io/volume: "digitize-cache-{{ .InstanceSlug }},digitize-db-encryption-secret-{{ .InstanceSlug }}"
   annotations:
@@ -219,8 +219,3 @@ spec:
     - name: embedding-secret-key
       secret:
         secretName: "embedding-{{ .Values.embedding.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
-    {{- if .Values.authCatalogCaBundle }}
-    - name: ca-bundle
-      secret:
-        secretName: "digitize-ca-bundle-{{ .InstanceSlug }}"
-    {{- end }}
