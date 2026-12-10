@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Tag } from "@carbon/react";
 import { Badge } from "@carbon/icons-react";
 import { fetchCatalogModelDetails } from "@/api/models.api";
 import { useModelsStore } from "@/store/models.store";
@@ -70,6 +71,13 @@ const ModelDetailPanel = ({
             <Badge size={16} className={styles.checkIcon} />
             {model.component_type.name || model.component_type.short_name}
           </div>
+        )
+      }
+      trailingBadges={
+        model?.tech_preview && (
+          <Tag type="purple" size="sm" className={styles.techPreviewTag}>
+            Tech preview
+          </Tag>
         )
       }
       about={model?.about}

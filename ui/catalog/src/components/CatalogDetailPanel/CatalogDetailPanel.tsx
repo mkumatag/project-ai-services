@@ -14,6 +14,7 @@ export interface CatalogDetailPanelProps {
   certifiedBy?: string;
   license?: string;
   badges?: ReactNode;
+  trailingBadges?: ReactNode;
   about?: CatalogAboutSection[];
   isLoading?: boolean;
   error?: string | null;
@@ -192,6 +193,7 @@ const CatalogDetailPanel = ({
   certifiedBy,
   license,
   badges,
+  trailingBadges,
   about,
   isLoading = false,
   error = null,
@@ -199,7 +201,9 @@ const CatalogDetailPanel = ({
 }: CatalogDetailPanelProps) => {
   if (!open) return null;
 
-  const hasBadgesOrTags = Boolean(badges || certifiedBy || license);
+  const hasBadgesOrTags = Boolean(
+    badges || trailingBadges || certifiedBy || license,
+  );
 
   return (
     <SidePanel
@@ -268,6 +272,7 @@ const CatalogDetailPanel = ({
                 {license && (
                   <div className={styles.licenseTag}>License: {license}</div>
                 )}
+                {trailingBadges}
               </div>
             )}
 
